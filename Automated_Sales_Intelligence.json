@@ -1,0 +1,260 @@
+{
+  "name": "Automated_Sales_Intelligence",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3628b687-4d6f-45f0-925f-b136ed9d54e5",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "14W5Fvd5KMnaBnceH8-ejkwnLceRRY9B7",
+          "mode": "list",
+          "cachedResultName": "sales_data.xlsx",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14W5Fvd5KMnaBnceH8-ejkwnLceRRY9B7/edit?usp=drivesdk&ouid=109520713758446614628&rtpof=true&sd=true"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        0
+      ],
+      "id": "b1c008c7-3c9f-46f8-93fc-10b3beaa8d18",
+      "name": "Download file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "t8RAJE4F8390uqmV",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "704e096c-49cd-4f6e-8d29-144774e1703a",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nlet totalSales = 0;\nlet totalProfit = 0;\n\nconst productByQuantity = {};\nconst productByRevenue = {};\nconst areaByRevenue = {};\n\nfor (const item of items) {\n  const row = item.json;\n  \n  const revenue = Number(row['Revenue']) || 0;\n  const profit = Number(row['Profit']) || 0;\n  const quantity = Number(row['Quantity']) || 0;\n  const product = row['Product'] || 'Unknown';\n  const area = row['Area'] || 'Unknown';\n\n  totalSales += revenue;\n  totalProfit += profit;\n\n  productByQuantity[product] = (productByQuantity[product] || 0) + quantity;\n  productByRevenue[product] = (productByRevenue[product] || 0) + revenue;\n  areaByRevenue[area] = (areaByRevenue[area] || 0) + revenue;\n}\n\n// Sort from highest to lowest\nconst sortedByQty = Object.entries(productByQuantity).sort((a, b) => b[1] - a[1]);\nconst sortedByRev = Object.entries(productByRevenue).sort((a, b) => b[1] - a[1]);\nconst sortedAreas = Object.entries(areaByRevenue).sort((a, b) => b[1] - a[1]);\n\nconst topProductQty = sortedByQty[0] || ['None', 0];\nconst topProductRev = sortedByRev[0] || ['None', 0];\nconst mostSalesArea = sortedAreas[0] || ['None', 0];\nconst lowSalesArea = sortedAreas[sortedAreas.length - 1] || ['None', 0];\n\nreturn [{\n  json: {\n    totalOrders: items.length,\n    totalSales: Number(totalSales.toFixed(2)),\n    totalProfit: Number(totalProfit.toFixed(2)),\n    mostSoldProductByUnits: topProductQty[0],\n    mostSoldProductUnits: topProductQty[1],\n    highestRevenueProduct: topProductRev[0],\n    highestRevenueProductSales: Number(topProductRev[1].toFixed(2)),\n    mostSalesArea: mostSalesArea[0],\n    mostSalesAreaRevenue: Number(mostSalesArea[1].toFixed(2)),\n    lowSalesArea: lowSalesArea[0],\n    lowSalesAreaRevenue: Number(lowSalesArea[1].toFixed(2))\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "00445d29-23c2-4a1d-ac90-147232647871",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        912,
+        96
+      ],
+      "id": "bb999990-9d26-44fe-84c4-1371a7d24ebe",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior business analyst. Create a clear, well-structured Sales Performance Report based on the exact metrics below.\n\nSales Metrics:\n- Total Orders: {{ $json.totalOrders }}\n- Total Sales (Revenue): {{ $json.totalSales }}\n- Total Profit: {{ $json.totalProfit }}\n- Most Sold Product (by Units): {{ $json.mostSoldProductByUnits }} ({{ $json.mostSoldProductUnits }} units)\n- Highest Revenue Product: {{ $json.highestRevenueProduct }} ({{ $json.highestRevenueProductSales }})\n- Highest Sales Area: {{ $json.mostSalesArea }} ({{ $json.mostSalesAreaRevenue }})\n- Lowest Sales Area: {{ $json.lowSalesArea }} ({{ $json.lowSalesAreaRevenue }})\n\nInclude two sections in your response:\n1. Executive Summary (highlighting the key figures cleanly)\n2. Strategic AI Recommendations (3 actionable ideas to boost revenue in {{ $json.lowSalesArea }} and scale sales for {{ $json.mostSoldProductByUnits }} and {{ $json.highestRevenueProduct }})\n\nFormat the output cleanly in HTML suitable for an email body (use <h3>, <p>, <ul>, and <li> tags without markdown code blocks). Do not invent or change any numbers.\n",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        896,
+        0
+      ],
+      "id": "0dba9f4a-d37d-4e9c-bf72-d5b20a71a696",
+      "name": "Agent 1 gemini version"
+    },
+    {
+      "parameters": {
+        "sendTo": "nsai91748@gmail.com",
+        "subject": "Sales Performance Report & AI Insights",
+        "emailType": "text",
+        "message": "={{ $('Agent 1 gemini version').item.json.output.replace(/<[^>]*>/g, '').trim() }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1536,
+        0
+      ],
+      "id": "ff318d14-4ae0-47f9-931c-203960f01876",
+      "name": "Send a message",
+      "webhookId": "17a22eeb-2d63-453e-aa92-08b1034607bd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qCnIol2nIdaSdcJ7",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "namasriman5@gmail.com",
+        "subject": "REVIEW REQUIRED: Sales Performance Report",
+        "message": "=<div style=\"text-align: left; direction: ltr; font-family: Arial, sans-serif; line-height: 1.6;\">{{ $json.output.replace(/<[^>]*>/g, '').trim().replace(/\\n/g, '<br>') }}</div>",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "77a5b590-f4d6-4261-b80c-731992878b51",
+      "name": "send a message and wait for response",
+      "webhookId": "8509f65c-ae77-4b96-a1e5-4e31ae0d9fc2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "qCnIol2nIdaSdcJ7",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Agent 1 gemini version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent 1 gemini version",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent 1 gemini version": {
+      "main": [
+        [
+          {
+            "node": "send a message and wait for response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send a message and wait for response": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "a913be8e-60b4-4ba3-82b0-9c849fd33ea8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "482f80e56253ab728685639e1a3f8339fcc03465363d809e77ee061a16ee0edc"
+  },
+  "nodeGroups": [],
+  "id": "j92F7SJgLdh4MugQ",
+  "tags": []
+}
